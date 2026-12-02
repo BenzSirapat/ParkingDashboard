@@ -23,10 +23,11 @@ export const canAdmin = (role) => role === 'admin'
 
 /**
  * Member request approval follows PkAdminsystem.approvelevel, not the role:
- *   2 = CRM             approves rights within the contract (CIR) and proposes the rest
- *   3 = High authority  approves TEMP, Excel imports and anything outside the contract
- * Everyone else (e.g. Parking) can open both pages but only views. The API
- * enforces the same rule and refuses one person approving both steps.
+ *   2 = CRM             the one approval step (since 2026-12-01): rent requests
+ *                       ("ขอเช่าเพิ่ม") from the Excel import
+ *   3 = High authority  no longer a step; may still finish requests left at
+ *                       PENDING_AUTHORITY by the old two-step flow
+ * Everyone else (e.g. Parking) only views. The API enforces the same rule.
  */
 export const APPROVE_LEVEL = { CRM: 2, AUTHORITY: 3 }
 

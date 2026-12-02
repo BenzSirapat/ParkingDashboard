@@ -22,9 +22,10 @@ const TAB_MINE = 'mine'
 const TAB_ALL = 'all'
 
 /**
- * Member request approval — one page per step.
- *   /member-approval/building   CRM (approvelevel 2) — CIR within the contract ends here
- *   /member-approval/authority  High authority (approvelevel 3) — TEMP / Excel / outside the contract
+ * Member request approval — one step since 2026-12-01.
+ *   /member-approval/building   CRM (approvelevel 2) — approves "ขอเช่าเพิ่ม" (rent) requests;
+ *                               also finishes requests left at PENDING_AUTHORITY by the old flow
+ *   /member-approval/authority  old high authority page (no longer in the menu)
  * Accounts with neither level (e.g. Parking) only view.
  *
  * The list is fetched once for every status and split into tabs client side,
@@ -65,18 +66,17 @@ export default function MemberApproval({ stage: stageKey }) {
   const lock = approvalLock.data ?? null
   const [editLock, setEditLock] = useState(false)
   const counts = list.data?.counts ?? {}
-  const otherStatus = stage.status === STATUS.PENDING_BUILDING ? STATUS.PENDING_AUTHORITY : STATUS.PENDING_BUILDING
+  const waiting = stage.statuses.reduce((n, s) => n + (counts[s] ?? 0), 0)
 
   const rows = useMemo(() => {
     const items = list.data?.items ?? []
-    const status = tab === TAB_MINE ? stage.status : tab
-    return (tab === TAB_ALL ? items : items.filter((r) => r.status === status))
+    const statuses = tab === TAB_MINE ? stage.statuses : [tab]
+    return (tab === TAB_ALL ? items : items.filter((r) => statuses.includes(r.status)))
       .map((r) => ({ ...r, _key: r.requestId }))
-  }, [list.data, tab, stage.status])
+  }, [list.data, tab, stage.statuses])
 
   const tabs = [
-    { key: TAB_MINE, label: 'Waiting for this step', count: counts[stage.status] },
-    { key: otherStatus, label: STATUS_META[otherStatus].label, count: counts[otherStatus] },
+    { key: TAB_MINE, label: 'Waiting for approval', count: waiting },
     { key: STATUS.APPROVED, label: 'Approved', count: counts[STATUS.APPROVED] },
     { key: STATUS.REJECTED, label: 'Rejected', count: counts[STATUS.REJECTED] },
     { key: TAB_ALL, label: 'All', count: list.data?.total },
@@ -96,7 +96,7 @@ export default function MemberApproval({ stage: stageKey }) {
         <div>
           <div className="hint-label">{t(stage.sub)}</div>
           <div className="chips">
-            <span className="chip">{t('Tenant submits → CRM → High authority (TEMP / Excel / outside the contract)')}</span>
+            <span className="chip">{t('One approval step: CRM approves rent requests (ขอเช่าเพิ่ม) — everything else is applied on import')}</span>
           </div>
         </div>
       </div>
@@ -105,8 +105,7 @@ export default function MemberApproval({ stage: stageKey }) {
         <div className={`banner ${flash.action === 'APPROVE' ? 'ok' : 'danger'}`}>
           {flash.req.requestNo} — {t(flash.action === 'REJECT'
             ? 'Rejected'
-            : flash.req.status !== STATUS.APPROVED ? 'Approved — sent to the high authority'
-              : flash.req.requestType === TYPE.DELETE ? 'Approved — member retired' : 'Approved — member created')}
+            : flash.req.requestType === TYPE.DELETE ? 'Approved — member retired' : 'Approved — member created')}
           {flash.req.customerCode ? ` · ${t('Customer code')} ${flash.req.customerCode}` : ''}
         </div>
       )}
@@ -122,8 +121,8 @@ export default function MemberApproval({ stage: stageKey }) {
       )}
 
       <div className="stat-grid">
-        <StatCard icon={IconClock} tone="amber" label="Waiting for this step" value={fmtNum(counts[stage.status])} sub={stage.title} />
-        <StatCard icon={IconDoc} tone="blue" label={STATUS_META[otherStatus].label} value={fmtNum(counts[otherStatus])} sub="Other step" />
+        <StatCard icon={IconClock} tone="amber" label="Waiting for approval" value={fmtNum(waiting)} sub={stage.title} />
+        <StatCard icon={IconDoc} tone="blue" label="All requests" value={fmtNum(list.data?.total)} sub="Every status" />
         <StatCard icon={IconUsers} tone="green" label="Approved" value={fmtNum(counts[STATUS.APPROVED])} sub="Applied to the member list" />
         <StatCard icon={IconWarning} tone="red" label="Rejected" value={fmtNum(counts[STATUS.REJECTED])} sub="Returned to the tenant" />
       </div>

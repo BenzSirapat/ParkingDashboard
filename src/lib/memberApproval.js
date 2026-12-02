@@ -1,11 +1,11 @@
 /* =========================================================================
    Member request approval (อนุมัติคำขอเพิ่มสมาชิกจอดรถ).
 
-     tenant (ParkingStamp) submits → CRM (approvelevel 2) grants the right and approves
-                                   → CIR within the contract ends here
-                                   → TEMP / Excel import / outside the contract goes on
-                                     to the high authority (approvelevel 3)
-                                   → USERINFO / User_vehicle / PkCard are written
+     One approval step (since 2026-12-01): CRM (approvelevel 2) approves and
+     USERINFO / User_vehicle / PkCard are written. From the Excel import only the
+     "ขอเช่าเพิ่ม" (rent) rows wait for it; the rest is applied on import.
+     PENDING_AUTHORITY is left only on requests escalated before that change —
+     CRM finishes them on the same page.
 
    Request types: ADD, EXCHANGE (a new person takes over an existing member's
    right — the old member is retired) and DELETE (retire a member). Requests live
@@ -32,7 +32,7 @@
    the history).
 
    The server decides which step an approve belongs to from the request status
-   and the caller's approvelevel, and refuses one person approving both steps.
+   and the caller's approvelevel.
    ========================================================================= */
 
 import { api, toQuery } from './api.js'
@@ -47,7 +47,7 @@ export const STATUS = {
 
 export const STATUS_META = {
   [STATUS.PENDING_BUILDING]: { label: 'Awaiting CRM', pill: 'warn' },
-  [STATUS.PENDING_AUTHORITY]: { label: 'Awaiting high authority', pill: 'visitor' },
+  [STATUS.PENDING_AUTHORITY]: { label: 'Awaiting approval (old 2-step)', pill: 'visitor' },
   [STATUS.APPROVED]: { label: 'Approved', pill: 'ok' },
   [STATUS.REJECTED]: { label: 'Rejected', pill: 'danger' },
   [STATUS.CANCELLED]: { label: 'Cancelled by tenant', pill: '' },
@@ -93,17 +93,22 @@ export const RIGHT_LABEL = {
   TEMP: 'TEMP — extra rental',
 }
 
-/** The two approval pages, one per step. */
+/**
+ * The approval pages. `building` (CRM) is the one step; it also takes the
+ * requests left at PENDING_AUTHORITY from the old two-step flow.
+ */
 export const STAGES = {
   building: {
     step: STEP.BUILDING,
     status: STATUS.PENDING_BUILDING,
+    statuses: [STATUS.PENDING_BUILDING, STATUS.PENDING_AUTHORITY],
     title: 'CRM Approval',
-    sub: 'CRM approves rights within the contract and proposes TEMP / special cases',
+    sub: 'CRM approves rent requests (ขอเช่าเพิ่ม) — applied on approve',
   },
   authority: {
     step: STEP.AUTHORITY,
     status: STATUS.PENDING_AUTHORITY,
+    statuses: [STATUS.PENDING_AUTHORITY],
     title: 'High Authority Approval',
     sub: 'TEMP, Excel imports and requests outside the contract — applied on approve',
   },

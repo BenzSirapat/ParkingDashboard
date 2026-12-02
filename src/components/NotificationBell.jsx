@@ -11,7 +11,8 @@ const POLL_MS = 60_000
 
 const GROUPS = [
   { status: STATUS.PENDING_BUILDING, label: 'Awaiting CRM', path: '/member-approval/building', count: 'pendingOperator', may: canApproveBuilding },
-  { status: STATUS.PENDING_AUTHORITY, label: 'Awaiting high authority', path: '/member-approval/authority', count: 'pendingAuthority', may: canApproveAuthority },
+  // Left over from the old two-step flow — CRM finishes them on the same page.
+  { status: STATUS.PENDING_AUTHORITY, label: 'Awaiting approval (old 2-step)', path: '/member-approval/building', count: 'pendingAuthority', may: (l) => canApproveBuilding(l) || canApproveAuthority(l) },
 ]
 
 /**

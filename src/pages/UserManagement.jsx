@@ -301,7 +301,7 @@ function UserForm({ values, mode, error, tenants, perms, onChange }) {
         <select className="select" value={values.approveLevel ?? 0} onChange={(e) => onChange({ approveLevel: Number(e.target.value) })}>
           {APPROVE_LEVELS.map((l) => <option key={l.value} value={l.value}>{l.value ? `${l.value} — ` : ''}{t(l.label)}</option>)}
         </select>
-        <small className="muted">{t('approvelevel: 2 = CRM approves rights within the contract, 3 = high authority approves TEMP / Excel / outside the contract.')}</small>
+        <small className="muted">{t('approvelevel: 2 = CRM approves member requests (one step — rent requests from the Excel import). 3 = high authority, no longer a step.')}</small>
       </div>
 
       <div className="field span-2">

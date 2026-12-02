@@ -57,7 +57,7 @@ export default function SalesDashboard() {
       <div className="stat-grid">
         <StatCard icon={IconCoins} tone="green" valueClass="money-green" label="Total Revenue" value={fmtBaht(s.revenue)} sub="VAT included" />
         <StatCard icon={IconReceipt} tone="blue" label="Total Transactions" value={fmtNum(s.transactions)} sub="Paid & exited" />
-        <StatCard icon={IconFile} tone="amber" label="Total VAT" value={fmtBaht(s.vat)} sub="Included in the total" />
+        {/* <StatCard icon={IconFile} tone="amber" label="Total VAT" value={fmtBaht(s.vat)} sub="Included in the total" /> */}
         <StatCard icon={IconTrendUp} tone="violet" label="Average Ticket" value={fmtBaht2(s.avgTicket)} sub="Per transaction" />
       </div>
 
@@ -110,7 +110,7 @@ export default function SalesDashboard() {
         <div className="stat-grid cols-4 flush">
           <StatCard icon={IconReceipt} tone="blue" label="ABB Issued" value={fmtNum(abb.count)} sub="Receipts" />
           <StatCard icon={IconCoins} tone="green" valueClass="money-green" label="ABB Net" value={fmtBaht(abb.net)} sub="Before VAT" />
-          <StatCard icon={IconFile} tone="amber" label="ABB VAT" value={fmtBaht(abb.vat)} sub="Included in the total" />
+          {/* <StatCard icon={IconFile} tone="amber" label="ABB VAT" value={fmtBaht(abb.vat)} sub="Included in the total" /> */}
           <StatCard icon={IconWallet} tone="violet" label="Cash / Online" value={`${fmtNum(abb.cash)} / ${fmtNum(abb.online)}`} sub="By channel" />
         </div>
 

@@ -42,15 +42,15 @@ export const NAV_GROUPS = [
     ],
   },
   {
-    // Tenant member requests: CRM (approvelevel 2) first, then the high authority (3)
-    // for TEMP / Excel / outside the contract. Everyone else views only.
+    // Member requests: one approval step, CRM (approvelevel 2) — only the
+    // "ขอเช่าเพิ่ม" rows of the Excel import wait for it. Everyone else views only.
     label: 'Member Approval',
     kind: 'report',
     items: [
       // CRM uploads the Excel the tenant filled in (add / change / cancel).
       { to: '/member-import', label: 'Member Import (Excel)', icon: IconUpload },
       { to: '/member-approval/building', label: 'CRM Approval', icon: IconBuilding },
-      { to: '/member-approval/authority', label: 'High Authority Approval', icon: IconUser },
+      // { to: '/member-approval/authority', label: 'High Authority Approval', icon: IconUser },
     ],
   },
   {

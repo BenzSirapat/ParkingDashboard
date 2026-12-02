@@ -10,9 +10,9 @@ import {
   BILLING, CONTACT_TYPES, RIGHT_LABEL, STATUS, STATUS_META, STEP, STEP_LABEL, TYPE, TYPE_META,
 } from '../lib/memberApproval.js'
 
-/** A CIR right within the contract ends at CRM; the rest also needs the high authority. */
+/** One step (CRM); the high authority only shows on requests from the old two-step flow. */
 const stepsOf = (req) =>
-  req.requiresAuthority || stepRecord(req, STEP.AUTHORITY) || req.status === STATUS.PENDING_AUTHORITY
+  stepRecord(req, STEP.AUTHORITY) || req.status === STATUS.PENDING_AUTHORITY
     ? [STEP.SUBMIT, STEP.BUILDING, STEP.AUTHORITY]
     : [STEP.SUBMIT, STEP.BUILDING]
 const fmtDay = (v) => (v ? fmtDate(v, { day: '2-digit', month: 'short', year: 'numeric' }) : '—')
@@ -26,6 +26,7 @@ function stepState(req, step) {
   if (rec) return 'done'
   if (req.status === STATUS.PENDING_BUILDING && step === STEP.BUILDING) return 'current'
   if (req.status === STATUS.PENDING_AUTHORITY && step === STEP.AUTHORITY) return 'current'
+  if (req.status === STATUS.PENDING_AUTHORITY && step === STEP.BUILDING) return 'current'
   return 'todo'
 }
 
@@ -133,30 +134,10 @@ function initialGrant(req, contracts, today) {
 }
 
 /**
- * True when the grant is a TEMP / rent contract or goes over the contract's
- * count — the server then sends it on to the high authority. 1 person = 1 right:
- * the member's 1-3 vehicles take one place. An exchange on the old member's own
- * contract frees that member's place, so it is not over.
- */
-function outsideContract(req, grant, list) {
-  if (!grant) return false
-  const over = (typeCar, key, typeKey, count, targetId) => {
-    if (!count) return false
-    const c = list.find((x) => x.id === grant[key] && x.typeCar === typeCar)
-    if (!c) return false
-    if (c.right === 'TEMP' || grant[typeKey] === 0) return true
-    const freed = req.requestType === TYPE.EXCHANGE && targetId === c.id ? 1 : 0
-    return c.amount != null && c.used - freed + 1 > c.amount
-  }
-  return over('C', 'carContactId', 'carContactType', req.member?.cars?.length || 0, req.target?.carContactId)
-    || over('M', 'motorContactId', 'motorContactType', req.member?.motorcycles?.length || 0, req.target?.motorContactId)
-}
-
-/**
  * CRM step: which of the tenant's contracts each vehicle type gets, the
  * contract type, fee, billing and the usage dates.
  */
-function GrantForm({ req, grant, today, onChange, onOutside }) {
+function GrantForm({ req, grant, today, onChange }) {
   const { t } = useLang()
   const contracts = useApi((signal) => memberApprovalApi.contracts(req.requestId, signal), [req.requestId])
   const list = contracts.data ?? []
@@ -165,9 +146,6 @@ function GrantForm({ req, grant, today, onChange, onOutside }) {
     if (contracts.data) onChange(initialGrant(req, contracts.data, today))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contracts.data])
-
-  const outside = outsideContract(req, grant, list)
-  useEffect(() => { onOutside(outside) }, [outside, onOutside])
 
   if (contracts.loading && !contracts.data) return <Loading height={120} />
   if (contracts.error) return <ErrorState error={contracts.error} onRetry={contracts.reload} height={120} />
@@ -191,7 +169,7 @@ function GrantForm({ req, grant, today, onChange, onOutside }) {
             <option value="">{t(options.length ? '— choose a contract —' : 'This tenant has no contract for this vehicle type')}</option>
             {options.map((c) => <option key={c.id} value={c.id}>{contractLabel(c)}</option>)}
           </select>
-          {over && <small className="ma-warn">{t('This contract is already at its limit — the request goes on to the high authority.')}</small>}
+          {over && <small className="ma-warn">{t('This contract is already at its limit — approving still applies it.')}</small>}
         </div>
         <div className="field">
           <label>{t('Contract type')}</label>
@@ -224,13 +202,6 @@ function GrantForm({ req, grant, today, onChange, onOutside }) {
         {t('The tenant asked for')} <strong>{t(RIGHT_LABEL[req.requestedRight] ?? req.requestedRight ?? '—')}</strong>.
         {' '}{t('Choose the contract, type and fee the building charges — the tenant does not see prices.')}
       </p>
-      {(req.requiresAuthority || outside) && (
-        <div className="banner warn">
-          {t(req.source === 'EXCEL'
-            ? 'Imported from Excel — after CRM this goes on to the high authority.'
-            : 'TEMP / outside the contract — after CRM this goes on to the high authority.')}
-        </div>
-      )}
       <div className="form-grid">
         {cars > 0 && block('C', 'Car contract', cars, 'carContactId', 'carContactType', 'carMemberFee')}
         {motorcycles > 0 && block('M', 'Motorcycle contract', motorcycles, 'motorContactId', 'motorContactType', 'motorMemberFee')}
@@ -316,29 +287,29 @@ export default function MemberRequestDetail({ requestId, stage, canAct, lock, on
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const [imageOf, setImageOf] = useState(null)
-  const [outside, setOutside] = useState(false)
 
   useEffect(() => {
-    setRemark(''); setGrant(null); setConfirm(null); setError(null); setImageOf(null); setOutside(false)
+    setRemark(''); setGrant(null); setConfirm(null); setError(null); setImageOf(null)
   }, [requestId])
 
-  const actionable = canAct && req?.status === stage.status
+  const actionable = canAct && (stage.statuses ?? [stage.status]).includes(req?.status)
   const locked = !!lock?.locked
   const today = serverToday(lock)
   const isDelete = req?.requestType === TYPE.DELETE
-  const granting = actionable && stage.step === STEP.BUILDING && !isDelete && req?.requestType !== TYPE.UPDATE
-  // The high authority step: a start date that has already passed moves to the approval day.
+  // An Excel row ("ขอเช่าเพิ่ม") already carries the right it asked for — CRM
+  // reviews it read-only; a tenant request still needs the grant form.
+  const preGranted = req?.source === 'EXCEL' && !!(req?.grant?.carContactId || req?.grant?.motorContactId)
+  const granting = actionable && stage.step === STEP.BUILDING && req?.status === STATUS.PENDING_BUILDING
+    && !preGranted && !isDelete && req?.requestType !== TYPE.UPDATE
+  // Without the grant form: a start date that has already passed moves to the approval day.
   const startMoves = actionable && !granting && !isDelete && !!ymd(req?.startDate) && ymd(req.startDate) < today
-  // The approve that applies the request: high authority always, CRM when the
-  // right stays within the contract.
-  const isFinal = stage.step === STEP.AUTHORITY || (!req?.requiresAuthority && !(granting && outside))
   const finalMessage = isDelete
     ? 'Approval retires the member immediately.'
     : req?.requestType === TYPE.UPDATE
       ? 'Approval changes the member immediately.'
       : req?.requestType === TYPE.EXCHANGE
       ? 'Approval retires the old member and creates the new one immediately.'
-      : 'Final approval creates the member immediately.'
+      : 'Approval creates the member immediately.'
   const needsReason = !remark.trim()
 
   const ask = (action) => {
@@ -392,7 +363,7 @@ export default function MemberRequestDetail({ requestId, stage, canAct, lock, on
     }
     if (req.status === STATUS.REJECTED) return ['danger', t('This request was rejected.')]
     if (req.status === STATUS.CANCELLED) return ['danger', t('The tenant cancelled this request.')]
-    if (req.status !== stage.status) return ['warn', `${t(STATUS_META[req.status]?.label)} — ${t('not at this step.')}`]
+    if (!(stage.statuses ?? [stage.status]).includes(req.status)) return ['warn', `${t(STATUS_META[req.status]?.label)} — ${t('not at this step.')}`]
     return ['warn', t(stage.step === STEP.AUTHORITY
       ? 'Only the high authority (approve level 3) can approve this step — you can view only.'
       : 'Only CRM (approve level 2) can approve this step — you can view only.')]
@@ -418,7 +389,7 @@ export default function MemberRequestDetail({ requestId, stage, canAct, lock, on
                   disabled={busy || locked}
                   title={locked ? t('Approvals are locked for the accounting cut-off') : undefined}
                 >
-                  {t(isFinal ? 'Final approve' : 'Approve and send to the high authority')}
+                  {t('Approve')}
                 </button>
               </>
             )}
@@ -489,7 +460,7 @@ export default function MemberRequestDetail({ requestId, stage, canAct, lock, on
             <TargetInfo req={req} />
 
             {granting
-              ? <GrantForm req={req} grant={grant} today={today} onChange={setGrant} onOutside={setOutside} />
+              ? <GrantForm req={req} grant={grant} today={today} onChange={setGrant} />
               : <GrantInfo req={req} />}
 
             {!isDelete && <section className="ma-section">
@@ -567,9 +538,9 @@ export default function MemberRequestDetail({ requestId, stage, canAct, lock, on
         open={!!confirm}
         title={confirm === 'APPROVE' ? 'Confirm approval' : 'Confirm rejection'}
         message={req && (confirm === 'APPROVE'
-          ? `${req.requestNo} — ${t(isFinal ? finalMessage : 'Approve and pass to the high authority.')}`
+          ? `${req.requestNo} — ${t(finalMessage)}`
           : `${req.requestNo} — ${t('The request is closed and returned to the tenant.')}`)}
-        confirmLabel={confirm === 'APPROVE' ? (isFinal ? 'Final approve' : 'Approve') : 'Reject'}
+        confirmLabel={confirm === 'APPROVE' ? 'Approve' : 'Reject'}
         danger={confirm === 'REJECT'}
         busy={busy}
         onConfirm={submit}

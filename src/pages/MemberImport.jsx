@@ -25,13 +25,13 @@ const ACTION = {
 
 const ROUTE = {
   APPLY: { label: 'Within the right — applied on import', short: 'Within the right', pill: 'ok' },
-  AUTHORITY: { label: 'Added right — to the high authority', short: 'Added right', pill: 'visitor' },
+  AUTHORITY: { label: 'Rent request — waits for CRM approval', short: 'Rent request', pill: 'visitor' },
   ERROR: { label: 'Cannot import', short: 'Cannot import', pill: 'danger' },
 }
 
 const OUTCOME = {
   APPLIED: { label: 'Applied', pill: 'ok' },
-  ESCALATED: { label: 'Sent to the high authority', pill: 'visitor' },
+  ESCALATED: { label: 'Waiting for CRM approval', pill: 'visitor' },
   FAILED: { label: 'Failed', pill: 'danger' },
   SKIPPED: { label: 'Skipped', pill: '' },
 }
@@ -80,7 +80,8 @@ const fmtDay = (v) => {
  *
  *   tenant fills the template (by the 25th) → CRM checks it → uploads it here
  *     ตามสิทธิ์  (free right within the contract), change and cancel → applied at once
- *     เพิ่มสิทธิ์ (rent / Temp / Cir up Fix / over the contract)  → the high authority approves
+ *     ขอเช่าเพิ่ม (rent / Temp / Cir up Fix)  → waits for CRM approval (one step)
+ *     a free right over the contract is applied with a warning
  *   the tenant gets an e-mail either way.
  *
  * The page reads the sheet, the API interprets every cell (preview writes
@@ -319,7 +320,7 @@ export default function MemberImport() {
           <div className="hint-label">{t('The tenant fills the CRM template (add / change / cancel) and sends it back by the 25th; CRM checks it and uploads it here.')}</div>
           <div className="chips">
             <span className="chip">{t('Within the right → applied at once')}</span>
-            <span className="chip">{t('Added right (rent / Temp / over the contract) → high authority')}</span>
+            <span className="chip">{t('Rent request (ขอเช่าเพิ่ม) → CRM approval')}</span>
             <span className="chip">{t('The tenant is e-mailed the result')}</span>
           </div>
         </div>
@@ -342,13 +343,13 @@ export default function MemberImport() {
 
       {preview?.locked && !result && (
         <div className="banner warn">
-          {t('Approvals are locked for the accounting cut-off — import after')} {fmtDateTime(preview.unlockAt)}
+          {t('Accounting cut-off: you can import now — rows that need no approval are applied, rent requests (ขอเช่าเพิ่ม) wait and can be approved after')} {fmtDateTime(preview.unlockAt)}
         </div>
       )}
 
       {result && (
         <div className={`banner ${result.failed ? 'warn' : 'ok'}`}>
-          {t('Batch')} {result.batchNo} — {t('applied')} {fmtNum(result.applied)} · {t('sent to the high authority')} {fmtNum(result.escalated)} · {t('not imported')} {fmtNum(result.failed)}
+          {t('Batch')} {result.batchNo} — {t('applied')} {fmtNum(result.applied)} · {t('waiting for CRM approval')} {fmtNum(result.escalated)} · {t('not imported')} {fmtNum(result.failed)}
           <button className="btn tiny" style={{ marginLeft: 12 }} onClick={reset}>{t('Import another file')}</button>
         </div>
       )}
@@ -358,7 +359,7 @@ export default function MemberImport() {
           <div className="stat-grid">
             <StatCard icon={IconDoc} tone="blue" label="Rows in the file" value={fmtNum(rows.length)} sub={file.name} />
             <StatCard icon={IconUsers} tone="green" label="Within the right" value={fmtNum(counts.APPLY)} sub="Applied on import" />
-            <StatCard icon={IconClock} tone="amber" label="Added right" value={fmtNum(counts.AUTHORITY)} sub="To the high authority" />
+            <StatCard icon={IconClock} tone="amber" label="Rent request" value={fmtNum(counts.AUTHORITY)} sub="Waits for CRM approval" />
             <StatCard icon={IconWarning} tone="red" label="Cannot import" value={fmtNum(counts.ERROR)} sub="Fix in the file or below" />
           </div>
 
@@ -397,7 +398,7 @@ export default function MemberImport() {
                   </select>
                 )}
                 {!result && (
-                  <button className="btn primary" disabled={busy || !canCommit || !importable || preview?.locked} onClick={() => setConfirm(true)}>
+                  <button className="btn primary" disabled={busy || !canCommit || !importable} onClick={() => setConfirm(true)}>
                     {busy ? t('Checking…') : `${t('Import')} ${fmtNum(importable)} ${t('rows')}`}
                   </button>
                 )}
@@ -429,8 +430,8 @@ export default function MemberImport() {
             <li>{t('CRM enters the tenant\'s parking rights (contract) and sends the Excel template to the tenant.')}</li>
             <li>{t('The tenant ticks เพิ่ม / เปลี่ยนแปลง / ยกเลิก per person and picks the member type, by the 25th of the month.')}</li>
             <li>{t('CRM checks the file (2 working days) and uploads it here. Every row is checked before anything is written.')}</li>
-            <li>{t('Free rights within the contract, changes and cancels are applied at once; rentals, Temp and anything over the contract go to the high authority.')}</li>
-            <li>{t('The tenant is e-mailed what was applied and, later, the high authority\'s decision.')}</li>
+            <li>{t('Free rights, changes and cancels are applied at once (a free right over the contract is applied with a warning); only rent requests (ขอเช่าเพิ่ม) wait for CRM approval — one step.')}</li>
+            <li>{t('The tenant is e-mailed what was applied and, later, the approval result.')}</li>
           </ol>
         </Panel>
       )}
@@ -450,7 +451,7 @@ export default function MemberImport() {
                 { key: 'appliedRows', label: 'Applied', align: 'right' },
                 {
                   key: 'escalatedRows',
-                  label: 'High authority',
+                  label: 'Rent requests',
                   align: 'right',
                   render: (b) => `${fmtNum(b.escalatedRows)}${b.pendingAuthority ? ` (${t('waiting')} ${fmtNum(b.pendingAuthority)})` : ''}`,
                 },
@@ -466,7 +467,7 @@ export default function MemberImport() {
         title="Import members"
         confirmLabel="Import"
         busy={busy}
-        message={`${t('Apply')} ${fmtNum(counts.APPLY)} ${t('rows now and send')} ${fmtNum(counts.AUTHORITY)} ${t('rows to the high authority?')}${counts.ERROR ? ` ${fmtNum(counts.ERROR)} ${t('rows with problems are skipped.')}` : ''} ${t('The tenant is e-mailed the result.')}`}
+        message={`${t('Apply')} ${fmtNum(counts.APPLY)} ${t('rows now and send')} ${fmtNum(counts.AUTHORITY)} ${t('rent rows to CRM approval?')}${counts.ERROR ? ` ${fmtNum(counts.ERROR)} ${t('rows with problems are skipped.')}` : ''} ${t('The tenant is e-mailed the result.')}`}
         onConfirm={commit}
         onClose={() => setConfirm(false)}
       />
