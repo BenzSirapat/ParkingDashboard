@@ -19,7 +19,7 @@ import './dashboard.css'
 
 const SERIES = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)', 'var(--series-5)', 'var(--series-6)', 'var(--series-7)']
 
-const EMPTY_STATS = { totalStamps: 0, totalCompanies: 0, totalFees: 0, avgDuration: 0, tenantPaid: 0, visitorPaid: 0 }
+const EMPTY_STATS = { totalStamps: 0, totalCompanies: 0, activeCompanies: 0, totalFees: 0, avgDuration: 0, tenantPaid: 0, visitorPaid: 0, visitorStampedPaid: 0, visitorNoStampPaid: 0 }
 
 export default function StampDashboard() {
   const { t } = useLang()
@@ -35,7 +35,10 @@ export default function StampDashboard() {
   const data = query.data
 
   const s = data?.stats ?? EMPTY_STATS
-  const companies = data?.topCompanies ?? []
+  // The API returns every company (Level1 = 1), ranked by amount; the panel
+  // only lists the ones that actually used a stamp in range.
+  const companies = (data?.topCompanies ?? []).filter((c) => c.stamps > 0)
+  const companyFeeTotal = companies.reduce((sum, c) => sum + (c.fees ?? 0), 0)
   const codes = data?.stampCodes ?? []
   const recent = data?.recent ?? []
 
@@ -59,14 +62,14 @@ export default function StampDashboard() {
 
       <div className="stat-grid">
         <StatCard icon={IconTag} tone="blue" label="Total Stamps" value={fmtNum(s.totalStamps)} sub="Validations issued" />
-        <StatCard icon={IconBuilding} tone="violet" label="Total Companies" value={fmtNum(s.totalCompanies)} sub="Active tenants" />
+        <StatCard icon={IconBuilding} tone="violet" label="Total Companies" value={fmtNum(s.totalCompanies)} sub={`${t('Active tenants')}: ${fmtNum(s.activeCompanies)}`} />
         <StatCard icon={IconCoins} tone="green" valueClass="money-green" label="Total Fees" value={fmtBaht(s.totalFees)} sub="Tenant + visitor" />
         <StatCard icon={IconClock} tone="amber" label="Average Duration" value={`${(s.avgDuration ?? 0).toFixed(1)} hrs`} sub="Per stamped visit" />
       </div>
 
       <div className="stat-grid cols-3">
         <StatCard icon={IconCoins} tone="green" valueClass="money-green" label="Tenant Paid" value={fmtBaht(s.tenantPaid)} sub="Absorbed by tenants" />
-        <StatCard icon={IconCoins} tone="amber" label="Visitor Paid" value={fmtBaht(s.visitorPaid)} sub="Paid by visitors" />
+        <StatCard icon={IconCoins} tone="amber" label="Visitor Paid" value={fmtBaht(s.visitorPaid)} sub={`${t('With stamp')} ${fmtBaht(s.visitorStampedPaid)} · ${t('No stamp (VIS)')} ${fmtBaht(s.visitorNoStampPaid)}`} />
       </div>
 
       <div className="grid-2">
@@ -86,16 +89,16 @@ export default function StampDashboard() {
           </AsyncState>
         </Panel>
 
-        <Panel title="Top Companies" sub="Share of stamp usage">
+        <Panel title="Top Companies" sub="Ranked by fee amount">
           <div className="prog-list" style={{ maxHeight: 330, overflowY: 'auto' }}>
             {companies.slice(0, 8).map((c, i) => (
               <ProgressRow
                 key={c.companyId}
                 label={c.name}
-                value={fmtNum(c.stamps)}
-                pct={c.pct}
+                value={fmtBaht(c.fees)}
+                pct={companyFeeTotal > 0 ? (c.fees * 100) / companyFeeTotal : 0}
                 color={SERIES[i % SERIES.length]}
-                sub={<><span>Usage: {fmtPct(c.pct)}</span><span>Fees: {fmtBaht(c.fees)}</span></>}
+                sub={<><span>{t('Stamps')}: {fmtNum(c.stamps)} ({fmtPct(c.pct)})</span><span>{t('Visitor Paid')}: {fmtBaht(c.visitorFees)}</span></>}
               />
             ))}
             {!companies.length && !query.loading && <div className="empty">{t('No stamp usage in range.')}</div>}

@@ -1,17 +1,17 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
-  ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
+  ResponsiveContainer, BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip,
 } from 'recharts'
 import { resolveRange, DEFAULT_RANGE, rangeLabel } from '../lib/dateRange.js'
 import { dashboardApi, transactionsApi, rangeParams } from '../lib/api.js'
 import { useApi } from '../lib/useApi.js'
-import { fmtNum, fmtHour, fmtTime, fmtDate, fmtDateTime, fmtDuration } from '../lib/format.js'
+import { fmtNum, fmtHour, fmtTime, fmtDate, fmtDateTime, fmtDuration, fmtBaht, fmtPct } from '../lib/format.js'
 import RangePicker from '../components/RangePicker.jsx'
 import StatCard from '../components/StatCard.jsx'
 import ChartTooltip from '../components/ChartTooltip.jsx'
 import { Panel, Donut, DonutLegend, DataTable, ProgressRow } from '../components/ui.jsx'
 import { AsyncState, ErrorState, Loading } from '../components/AsyncState.jsx'
-import { IconArrowIn, IconArrowOut, IconUsers, IconClock, IconSearch } from '../components/icons.jsx'
+import { IconArrowIn, IconArrowOut, IconUsers, IconClock, IconSearch, IconTrendUp, IconCar, IconMoon } from '../components/icons.jsx'
 import { useLang } from '../lib/i18n.jsx'
 import { useSite } from '../lib/siteContext.jsx'
 import './dashboard.css'
@@ -20,8 +20,14 @@ const C_IN = 'var(--good)'
 const C_OUT = 'var(--danger)'
 const C_MEMBER = 'var(--series-4)'
 const C_VISITOR = 'var(--series-1)'
+const C_NIGHT_MEMBER = 'var(--series-5)'
+const C_NIGHT_VISITOR = 'var(--series-2)'
 
-const EMPTY_STATS = { entries: 0, exits: 0, inside: 0, peakHour: '00:00', exitedPct: 0, members: 0, visitors: 0 }
+const EMPTY_STATS = { entries: 0, exits: 0, inside: 0, peakHour: '00:00', exitedPct: 0, members: 0, visitors: 0, peakAccumulated: 0, netFlow: 0 }
+const EMPTY_NIGHT = { total: 0, member: 0, visitor: 0, memberPct: 0, visitorPct: 0, stillInside: 0, fees: 0, avgDurationMin: 0, memberAvgMin: 0, visitorAvgMin: 0, pctOfEntries: 0 }
+
+// Transaction and Vehicle dashboards in one page. Exits are counted on the exit
+// time (as the back-office in/out report does) everywhere on the page.
 
 export default function TransactionDashboard() {
   const { t } = useLang()
@@ -41,6 +47,9 @@ export default function TransactionDashboard() {
   const s = data?.stats ?? EMPTY_STATS
   const cards = data?.cardTypes ?? { member: 0, visitor: 0 }
   const trafficData = (byDay ? data?.dailyTraffic : data?.hourlyTraffic) ?? []
+  const periods = data?.hourlyTraffic ?? []
+  const night = data?.overnight ?? EMPTY_NIGHT
+  const nightDaily = data?.overnightDaily ?? []
 
   /* --- plate lookup ------------------------------------------------------
      A search hits the API rather than a client-side list, so it reaches every
@@ -84,6 +93,12 @@ export default function TransactionDashboard() {
         <StatCard icon={IconArrowOut} tone="blue" label="Total Exits" value={fmtNum(s.exits)} sub="Vehicles out" />
         <StatCard icon={IconUsers} tone="amber" label="Currently Inside" value={fmtNum(s.inside)} sub="Not yet exited" />
         <StatCard icon={IconClock} tone="violet" label="Peak Hour" value={s.peakHour} sub="Busiest entry hour" />
+      </div>
+
+      <div className="stat-grid cols-3">
+        <StatCard icon={IconTrendUp} tone="amber" label="Peak Accumulated" value={fmtNum(s.peakAccumulated)} sub="Max concurrent" />
+        <StatCard icon={IconCar} tone={s.netFlow >= 0 ? 'green' : 'red'} valueClass={s.netFlow < 0 ? 'money-red' : ''} label="Net Flow" value={fmtNum(s.netFlow)} sub="In − Out" />
+        <StatCard icon={IconMoon} tone="violet" label="Overnight Vehicles" value={fmtNum(night.total)} sub="Stays crossing midnight" />
       </div>
 
       <Panel title="Status Breakdown" sub="Exit completion of entries">
@@ -152,6 +167,107 @@ export default function TransactionDashboard() {
           </div>
         </Panel>
       </div>
+
+      <Panel title="Accumulated Trend" sub="Vehicles inside over time">
+        <AsyncState query={query} height={300}>
+          {(d) => (
+            <ResponsiveContainer width="100%" height={300}>
+              <LineChart data={d.occupancy ?? []} margin={{ top: 6, right: 12, left: -8, bottom: 0 }}>
+                <CartesianGrid stroke="var(--border)" vertical={false} />
+                <XAxis dataKey="t" tickFormatter={(v) => fmtDate(v)} tick={{ fontSize: 11, fill: 'var(--ink-muted)' }} tickLine={false} axisLine={{ stroke: 'var(--border-strong)' }} minTickGap={40} />
+                <YAxis tick={{ fontSize: 11, fill: 'var(--ink-muted)' }} tickLine={false} axisLine={false} width={44} />
+                <Tooltip cursor={{ stroke: 'var(--border-strong)' }} content={<ChartTooltip labelFormatter={(v) => new Date(v).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })} valueFormatter={(v) => `${fmtNum(v)} inside`} />} />
+                <Line type="monotone" dataKey="acc" name="Accumulated" stroke="var(--series-4)" strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
+              </LineChart>
+            </ResponsiveContainer>
+          )}
+        </AsyncState>
+      </Panel>
+
+      <div className="grid-2">
+        <Panel
+          title="Overnight Parking Summary"
+          sub="Vehicles left overnight, member vs visitor"
+          right={<span className="chip">{fmtPct(night.pctOfEntries)} {t('of all entries')}</span>}
+        >
+          <div className="donut-block">
+            <Donut
+              segments={[
+                { label: 'Member', value: night.member, color: C_NIGHT_MEMBER },
+                { label: 'Visitor', value: night.visitor, color: C_NIGHT_VISITOR },
+              ]}
+              centerTop={fmtNum(night.total)}
+              centerSub={t('vehicles')}
+            />
+            <DonutLegend items={[
+              { label: `${t('Member')} · ${fmtPct(night.memberPct)}`, value: fmtNum(night.member), color: C_NIGHT_MEMBER },
+              { label: `${t('Visitor')} · ${fmtPct(night.visitorPct)}`, value: fmtNum(night.visitor), color: C_NIGHT_VISITOR },
+            ]} />
+          </div>
+
+          <DataTable
+            columns={[
+              { key: 'group', label: 'Card Type' },
+              { key: 'vehicles', label: 'Vehicles', align: 'right' },
+              { key: 'share', label: 'Share', align: 'right' },
+              { key: 'avg', label: 'Avg Stay', align: 'right' },
+            ]}
+            rows={[
+              { _key: 'm', group: t('Member'), vehicles: fmtNum(night.member), share: fmtPct(night.memberPct), avg: fmtDuration(night.memberAvgMin) },
+              { _key: 'v', group: t('Visitor'), vehicles: fmtNum(night.visitor), share: fmtPct(night.visitorPct), avg: fmtDuration(night.visitorAvgMin) },
+            ]}
+            footer={
+              <>
+                <td><strong>{t('Total')}</strong></td>
+                <td className="num tnum"><strong>{fmtNum(night.total)}</strong></td>
+                <td className="num tnum">100.0%</td>
+                <td className="num tnum">{fmtDuration(night.avgDurationMin)}</td>
+              </>
+            }
+          />
+          <div className="note-row">
+            <span>{t('Still inside now')}: <strong>{fmtNum(night.stillInside)}</strong></span>
+            <span>{t('Overnight fees')}: <strong>{fmtBaht(night.fees)}</strong></span>
+          </div>
+        </Panel>
+
+        <Panel title="Overnight Vehicles by Day" sub="Member vs visitor, per night">
+          <AsyncState query={query} height={320} empty="No overnight parking in range.">
+            {() => (nightDaily.length ? (
+              <ResponsiveContainer width="100%" height={320}>
+                <BarChart data={nightDaily} margin={{ top: 6, right: 8, left: -8, bottom: 0 }}>
+                  <CartesianGrid stroke="var(--border)" vertical={false} />
+                  <XAxis dataKey="day" tickFormatter={(d) => fmtDate(`${d}T00:00:00`)} tick={{ fontSize: 11, fill: 'var(--ink-muted)' }} tickLine={false} axisLine={{ stroke: 'var(--border-strong)' }} minTickGap={24} />
+                  <YAxis tick={{ fontSize: 11, fill: 'var(--ink-muted)' }} tickLine={false} axisLine={false} width={40} />
+                  <Tooltip
+                    cursor={{ fill: 'var(--surface-inset)' }}
+                    content={<ChartTooltip labelFormatter={(d) => fmtDate(`${d}T00:00:00`, { day: '2-digit', month: 'short', year: 'numeric' })} valueFormatter={(v) => `${fmtNum(v)} cars`} />}
+                  />
+                  <Bar dataKey="member" name="Member" stackId="n" fill={C_NIGHT_MEMBER} maxBarSize={22} />
+                  <Bar dataKey="visitor" name="Visitor" stackId="n" fill={C_NIGHT_VISITOR} radius={[4, 4, 0, 0]} maxBarSize={22} />
+                </BarChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="empty">{t('No overnight parking in range.')}</div>
+            ))}
+          </AsyncState>
+        </Panel>
+      </div>
+
+      <Panel title="Time Period Statistics" sub="Per-hour in/out summary">
+        <div className="prog-list" style={{ maxHeight: 340, overflowY: 'auto' }}>
+          {periods.map((p) => (
+            <ProgressRow
+              key={p.hour}
+              label={`${fmtHour(p.hour)} – ${String(p.hour).padStart(2, '0')}:59`}
+              value={`${fmtNum(p.entries)} in / ${fmtNum(p.exits)} out`}
+              pct={Math.min(100, p.exitRate)}
+              color={p.net >= 0 ? 'var(--good)' : 'var(--danger)'}
+              sub={<><span>Net: {p.net >= 0 ? '+' : ''}{fmtNum(p.net)}</span><span>Exit rate: {p.exitRate}%</span></>}
+            />
+          ))}
+        </div>
+      </Panel>
 
       <Panel
         title="Member / Visitor Plate Search"

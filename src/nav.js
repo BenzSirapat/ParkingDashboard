@@ -15,9 +15,9 @@ export const NAV_GROUPS = [
     kind: 'dashboard',
     items: [
       { to: '/sales', label: 'Sales Dashboard', icon: IconChartBar },
+      // Also holds the former Vehicle Dashboard (/vehicles redirects here).
       { to: '/transactions', label: 'Transaction Dashboard', icon: IconArrowIn },
       { to: '/stamps', label: 'Stamp Dashboard', icon: IconTag },
-      { to: '/vehicles', label: 'Vehicle Dashboard', icon: IconCar },
       { to: '/opportunity', label: 'Opportunity Loss Dashboard', icon: IconWarning },
       { to: '/gates', label: 'Emergency Barrier', icon: IconWarning },
     ],

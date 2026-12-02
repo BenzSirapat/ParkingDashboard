@@ -8,7 +8,6 @@ import RequireEmail from './pages/RequireEmail.jsx'
 import SalesDashboard from './pages/SalesDashboard.jsx'
 import TransactionDashboard from './pages/TransactionDashboard.jsx'
 import StampDashboard from './pages/StampDashboard.jsx'
-import VehicleDashboard from './pages/VehicleDashboard.jsx'
 import OpportunityDashboard from './pages/OpportunityDashboard.jsx'
 import GateControl from './pages/GateControl.jsx'
 import TaxInvoicePage from './pages/TaxInvoicePage.jsx'
@@ -83,7 +82,7 @@ export default function App() {
         <Route path="/sales" element={<MenuGate to="/sales"><SalesDashboard /></MenuGate>} />
         <Route path="/transactions" element={<MenuGate to="/transactions"><TransactionDashboard /></MenuGate>} />
         <Route path="/stamps" element={<MenuGate to="/stamps"><StampDashboard /></MenuGate>} />
-        <Route path="/vehicles" element={<MenuGate to="/vehicles"><VehicleDashboard /></MenuGate>} />
+        <Route path="/vehicles" element={<Navigate to="/transactions" replace />} />
         <Route path="/opportunity" element={<MenuGate to="/opportunity"><OpportunityDashboard /></MenuGate>} />
         <Route path="/gates" element={<MenuGate to="/gates"><GateControl /></MenuGate>} />
         <Route path="/tax-invoices" element={<MenuGate to="/tax-invoices"><TaxInvoicePage /></MenuGate>} />
